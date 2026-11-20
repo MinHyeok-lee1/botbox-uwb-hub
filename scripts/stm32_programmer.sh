@@ -84,9 +84,15 @@ preflight_stm32g474() {
     echo "Error: target is not a supported STM32G47x/G48x device (Device ID 0x469)." >&2
     return 1
   fi
+  # Older CLI versions print the Flash size on connect; 2.23 does not, so fall
+  # back to the Flash size data register (16-bit, KiB) at 0x1FFF75E0.
   if ! echo "$output" | grep -Eiq 'Flash size[^:]*:[[:space:]]*512[[:space:]]*(KBytes?|KB|KiB)'; then
-    echo "Error: target Flash size is not confirmed as 512 KiB." >&2
-    return 1
+    local size_output
+    size_output="$("$programmer_cli" "${connect_args[@]}" -r16 0x1FFF75E0 2 2>&1 | sed 's/\x1b\[[0-9;]*m//g')"
+    if ! echo "$size_output" | grep -Eiq '0x1FFF75E0[[:space:]]*:[[:space:]]*0200([^0-9A-Fa-f]|$)'; then
+      echo "Error: target Flash size is not confirmed as 512 KiB." >&2
+      return 1
+    fi
   fi
 
   local voltage
