@@ -315,6 +315,7 @@ void test_silence_and_age() {
   CHECK(o.accepted && o.restarted && p.stats().restarts_silence == 1);
   last += 1000;
 
+
   // obs_age unknown: the result has no RF time (rf_age 0xFF).
   Observation unknown = make_obs(static_cast<uint8_t>(sn + 1), -1024, 2000, GEN);
   unknown.obs_age_ms = pdoa::IF0_OBS_AGE_UNKNOWN;
@@ -338,6 +339,31 @@ void test_silence_and_age() {
   CHECK(p.on_observation(no_range, last + 120).accepted);
   r = p.read(last + 120);
   CHECK(!r.distance_valid);
+}
+
+// A CAL received during an OBS silence counts for the new stream.
+void test_cal_during_silence() {
+  // A CAL received during the silence counts for the new stream: lateral comes
+  // back without waiting for the next CAL.
+  static Pipeline c;
+  c = Pipeline();
+  CHECK(c.init());
+  CHECK(!c.on_calibration(make_cal(12000, GEN, 5), T0));
+  uint32_t tc = T0;
+  uint8_t snc = feed(c, 1, tc, 6, -1024, GEN);
+  const uint32_t gap_start = tc - PERIOD;
+  CHECK(!c.on_calibration(make_cal(12000, GEN, 5), gap_start + 500)); // during silence
+  tc = gap_start + 1500;
+  const uint32_t without_before = c.stats().obs_without_center;
+  snc = feed(c, snc, tc, 8, -1024, GEN);
+  CHECK(c.stats().restarts_silence == 1);
+  CHECK(c.stats().obs_without_center == without_before);
+  CHECK(c.read(tc - PERIOD).lateral_valid);
+  // Without a CAL in the silence, lateral waits for the next CAL.
+  tc += 1500;
+  snc = feed(c, snc, tc, 3, -1024, GEN);
+  CHECK(c.stats().obs_without_center == without_before + 3);
+  (void)snc;
 }
 
 // Codex review 2026-11-20: duplicates, CAL_VALID-only change, center change,
@@ -432,6 +458,7 @@ int main() {
   test_calibration_rules();
   test_silence_and_age();
   test_review_cases();
+  test_cal_during_silence();
   test_with_publisher();
   if (failures != 0) {
     std::printf("%d failure(s)\n", failures);

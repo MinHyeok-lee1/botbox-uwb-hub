@@ -13,6 +13,7 @@
 #include "uwb_task.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 
 #include "FreeRTOS.h"
@@ -209,12 +210,29 @@ void print_pdoa_result() {
   const int16_t phase = static_cast<int16_t>(f[2] | (f[3] << 8));
   const uint8_t status = f[5];
   const int phase_abs = (phase < 0) ? -phase : phase;
+  // Invalid fields (0xFFFF, 0x7FFF, 0xFF) print as "-".
+  char dist_text[8] = "-";
+  char phase_text[10] = "-";
+  char quality_text[6] = "-";
+  char age_text[8] = "-";
+  if (dist != 0xFFFFU) {
+    (void)snprintf(dist_text, sizeof(dist_text), "%u", static_cast<unsigned>(dist));
+  }
+  if (phase != 0x7FFF) {
+    (void)snprintf(phase_text, sizeof(phase_text), "%s%d.%02d", (phase < 0) ? "-" : "+",
+                   phase_abs / 100, phase_abs % 100);
+  }
+  if (f[6] != 0xFFU) {
+    (void)snprintf(quality_text, sizeof(quality_text), "%u", static_cast<unsigned>(f[6]));
+  }
+  if (f[7] != 0xFFU) {
+    (void)snprintf(age_text, sizeof(age_text), "%ums", static_cast<unsigned>(f[7]) * 4U);
+  }
   console_printf(
-      "pdoa 0x244 #%u %s/%s d=%u ph=%s%d.%02d q=%u age=%ums %s%s%s%s| "
+      "pdoa 0x244 #%u %s/%s d=%s ph=%s q=%s age=%s %s%s%s%s| "
       "%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
       static_cast<unsigned>(f[4]), pdoa_lateral_name(status), pdoa_source_name(status >> 2),
-      static_cast<unsigned>(dist), (phase < 0) ? "-" : "+", phase_abs / 100, phase_abs % 100,
-      static_cast<unsigned>(f[6]), static_cast<unsigned>(f[7]) * 4U,
+      dist_text, phase_text, quality_text, age_text,
       (status & 0x10U) ? "DV " : "", (status & 0x20U) ? "LV " : "",
       (status & 0x40U) ? "LOST " : "", (status & 0x80U) ? "RST " : "",
       f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);

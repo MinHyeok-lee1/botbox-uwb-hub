@@ -108,8 +108,10 @@ void Pipeline::restart_stream(uint32_t epoch_ms) {
   reset_estimator();
   /* The cached CAL may belong to the old boot: wait for one received after
      the restart point. */
-  need_new_cal_ = true;
   epoch_ms_ = epoch_ms;
+  /* CAL_STATE keeps coming at 1 Hz while OBS frames stop (tag hidden): one
+     received after the restart point is already good. */
+  need_new_cal_ = !(has_cal_ && after(cal_rx_ms_, epoch_ms));
 }
 
 bool Pipeline::calibration_fresh(uint32_t now_ms) const {
