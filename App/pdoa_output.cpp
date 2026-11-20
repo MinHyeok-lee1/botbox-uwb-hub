@@ -24,6 +24,8 @@ pdoa::Pipeline pipeline;
 pdoa::Publisher publisher;
 PdoaOutputStats stats;
 PdoaOutputSnapshot snapshot;
+uint8_t last_frame[pdoa::RESULT_FRAME_LENGTH];
+bool has_last_frame = false;
 
 uint32_t output_mode() {
   return botbox::config::firmware_configuration().pdoa_follow.output_mode;
@@ -148,9 +150,23 @@ void pdoa_output_poll(uint32_t now_ms) {
   }
   publisher.mark_sent(now_ms);
   stats.sent++;
+  for (size_t i = 0U; i < pdoa::RESULT_FRAME_LENGTH; i++) {
+    last_frame[i] = frame.data[i];
+  }
+  has_last_frame = true;
 }
 
 const PdoaOutputStats &pdoa_output_stats() { return stats; }
+
+bool pdoa_output_last_frame(uint8_t out[8]) {
+  if (!has_last_frame) {
+    return false;
+  }
+  for (size_t i = 0U; i < pdoa::RESULT_FRAME_LENGTH; i++) {
+    out[i] = last_frame[i];
+  }
+  return true;
+}
 
 const pdoa::PipelineStats &pdoa_output_pipeline_stats() { return pipeline.stats(); }
 

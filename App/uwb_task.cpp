@@ -187,6 +187,39 @@ void print_result(UwbManager &manager, uint32_t sequence) {
                  magnitude / 10, magnitude % 10, age);
 }
 
+const char *pdoa_lateral_name(uint8_t lat) {
+  static const char *const NAMES[] = {"unk", "center", "left", "right"};
+  return NAMES[lat & 0x03U];
+}
+
+const char *pdoa_source_name(uint8_t src) {
+  static const char *const NAMES[] = {"none", "obs", "held", "ref"};
+  return NAMES[src & 0x03U];
+}
+
+// The last 0x244 frame, decoded, with its raw bytes for comparing with a
+// CAN capture.
+void print_pdoa_result() {
+  uint8_t f[8];
+  if (!pdoa_output_last_frame(f)) {
+    console_printf("pdoa 0x244 | not sent yet\r\n");
+    return;
+  }
+  const uint16_t dist = static_cast<uint16_t>(f[0] | (f[1] << 8));
+  const int16_t phase = static_cast<int16_t>(f[2] | (f[3] << 8));
+  const uint8_t status = f[5];
+  const int phase_abs = (phase < 0) ? -phase : phase;
+  console_printf(
+      "pdoa 0x244 #%u %s/%s d=%u ph=%s%d.%02d q=%u age=%ums %s%s%s%s| "
+      "%02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+      static_cast<unsigned>(f[4]), pdoa_lateral_name(status), pdoa_source_name(status >> 2),
+      static_cast<unsigned>(dist), (phase < 0) ? "-" : "+", phase_abs / 100, phase_abs % 100,
+      static_cast<unsigned>(f[6]), static_cast<unsigned>(f[7]) * 4U,
+      (status & 0x10U) ? "DV " : "", (status & 0x20U) ? "LV " : "",
+      (status & 0x40U) ? "LOST " : "", (status & 0x80U) ? "RST " : "",
+      f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+}
+
 void print_health(UwbManager &manager) {
   can_port_stats_t stats;
   can_port_stats_t output_bus;
@@ -214,33 +247,40 @@ void print_health(UwbManager &manager) {
       static_cast<unsigned>(output_bus.tx_error_count),
       static_cast<unsigned long>(output_bus.bus_off_events));
   if (pdoa_output_enabled()) {
+    // Console lines are cut at 128 characters: keep each one short.
     const PdoaOutputStats &pdoa = pdoa_output_stats();
     const pdoa::PipelineStats &pipe = pdoa_output_pipeline_stats();
     constexpr uint32_t CYCLES_PER_US = 170U;
-    console_printf(
-        "pdoa if0 | obs=%lu cal=%lu bad=%lu | acc=%lu dup=%lu late=%lu miss=%lu noage=%lu nocenter=%lu core_ref=%lu | core %s max=%luus last=%luus\r\n",
-        static_cast<unsigned long>(pdoa.obs_frames), static_cast<unsigned long>(pdoa.cal_frames),
-        static_cast<unsigned long>(pdoa.bad_frames),
-        static_cast<unsigned long>(pipe.obs_accepted),
-        static_cast<unsigned long>(pipe.obs_duplicate), static_cast<unsigned long>(pipe.obs_late),
-        static_cast<unsigned long>(pipe.obs_missing), static_cast<unsigned long>(pipe.obs_no_rf_time),
-        static_cast<unsigned long>(pipe.obs_without_center),
-        static_cast<unsigned long>(pipe.obs_core_refused + pipe.range_core_refused),
-        pdoa.core_ready ? "ok" : "INIT FAILED",
-        static_cast<unsigned long>(pdoa.core_cycles_max / CYCLES_PER_US),
-        static_cast<unsigned long>(pdoa.core_cycles_last / CYCLES_PER_US));
-    console_printf(
-        "pdoa 0x244 | sent=%lu refused=%lu restarts=%lu (cal=%lu boot=%lu silence=%lu sn=%lu) | replaced=%lu expired=%lu aborted=%lu fd_refused=%lu%s\r\n",
-        static_cast<unsigned long>(pdoa.sent), static_cast<unsigned long>(pdoa.refused),
-        static_cast<unsigned long>(pdoa.restarts), static_cast<unsigned long>(pipe.restarts_cal),
-        static_cast<unsigned long>(pipe.restarts_boot_id),
-        static_cast<unsigned long>(pipe.restarts_silence),
-        static_cast<unsigned long>(pipe.restarts_regression),
-        static_cast<unsigned long>(output_bus.latest_replaced),
-        static_cast<unsigned long>(output_bus.latest_expired),
-        static_cast<unsigned long>(output_bus.latest_aborted),
-        static_cast<unsigned long>(output_bus.fd_refused),
-        pdoa_output_suppresses_legacy() ? " (pdoa only)" : "");
+    console_printf("pdoa if0 | obs=%lu cal=%lu bad=%lu | acc=%lu dup=%lu late=%lu miss=%lu\r\n",
+                   static_cast<unsigned long>(pdoa.obs_frames),
+                   static_cast<unsigned long>(pdoa.cal_frames),
+                   static_cast<unsigned long>(pdoa.bad_frames),
+                   static_cast<unsigned long>(pipe.obs_accepted),
+                   static_cast<unsigned long>(pipe.obs_duplicate),
+                   static_cast<unsigned long>(pipe.obs_late),
+                   static_cast<unsigned long>(pipe.obs_missing));
+    console_printf("pdoa core | %s max=%luus last=%luus | noage=%lu nocenter=%lu refused=%lu\r\n",
+                   pdoa.core_ready ? "ok" : "INIT FAILED",
+                   static_cast<unsigned long>(pdoa.core_cycles_max / CYCLES_PER_US),
+                   static_cast<unsigned long>(pdoa.core_cycles_last / CYCLES_PER_US),
+                   static_cast<unsigned long>(pipe.obs_no_rf_time),
+                   static_cast<unsigned long>(pipe.obs_without_center),
+                   static_cast<unsigned long>(pipe.obs_core_refused + pipe.range_core_refused));
+    console_printf("pdoa restarts=%lu cal=%lu boot=%lu silence=%lu sn=%lu center=%lu\r\n",
+                   static_cast<unsigned long>(pdoa.restarts),
+                   static_cast<unsigned long>(pipe.restarts_cal),
+                   static_cast<unsigned long>(pipe.restarts_boot_id),
+                   static_cast<unsigned long>(pipe.restarts_silence),
+                   static_cast<unsigned long>(pipe.restarts_regression),
+                   static_cast<unsigned long>(pipe.restarts_center));
+    console_printf("pdoa tx | sent=%lu refused=%lu | replaced=%lu expired=%lu aborted=%lu fd_ref=%lu%s\r\n",
+                   static_cast<unsigned long>(pdoa.sent),
+                   static_cast<unsigned long>(pdoa.refused),
+                   static_cast<unsigned long>(output_bus.latest_replaced),
+                   static_cast<unsigned long>(output_bus.latest_expired),
+                   static_cast<unsigned long>(output_bus.latest_aborted),
+                   static_cast<unsigned long>(output_bus.fd_refused),
+                   pdoa_output_suppresses_legacy() ? " (pdoa only)" : "");
   }
 }
 
@@ -276,7 +316,13 @@ void uwb_task(void *argument) {
 #if BOARD_CAN2_ENABLE
     uwb_output_publish(manager, static_cast<uint8_t>(sequence));
 #endif
-    print_result(manager, sequence);
+    // PDOA_ONLY: the 3-anchor result is not sent, so print the 0x244 instead.
+    if (!pdoa_output_suppresses_legacy()) {
+      print_result(manager, sequence);
+    }
+    if (pdoa_output_enabled()) {
+      print_pdoa_result();
+    }
     if ((sequence % UWB_UPDATES_PER_HEALTH_REPORT) == 0U) {
       print_health(manager);
     }

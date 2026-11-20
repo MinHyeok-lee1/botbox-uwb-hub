@@ -40,6 +40,9 @@ bool pdoa_output_on_frame(const can_frame_t &frame);
 void pdoa_output_poll(uint32_t now_ms);
 
 const PdoaOutputStats &pdoa_output_stats();
+
+// The last 0x244 frame handed to CAN2. Returns false before the first one.
+bool pdoa_output_last_frame(uint8_t out[8]);
 const pdoa::PipelineStats &pdoa_output_pipeline_stats();
 
 // Latest 0x244 result for the IF-5 heartbeat in PDOA_ONLY mode. `follow_ready`
