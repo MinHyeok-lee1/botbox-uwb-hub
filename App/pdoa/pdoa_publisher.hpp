@@ -48,6 +48,9 @@ public:
 
   bool is_restarted(uint32_t now_ms) const;
   uint8_t sequence() const { return sequence_; }
+#if UWB_HUB_PDOA_SHADOW
+  uint32_t next_tick_ms() const { return next_tick_ms_; }
+#endif
   const Result &result() const { return result_; }
 
 private:

@@ -268,6 +268,21 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     UWB_HUB_RESULT_B_ENABLE=$<BOOL:${UWB_HUB_RESULT_B_ENABLE}>
 )
 
+option(UWB_HUB_PDOA_SHADOW "Run Action Chunk research without changing CAN output" OFF)
+if(UWB_HUB_PDOA_SHADOW)
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+        App/pdoa/pdoa_shadow.c
+        App/third_party/uwb_action_research/action_research.c)
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE App/third_party/uwb_action_research)
+    target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE UWB_HUB_PDOA_SHADOW=1)
+    # Keep debugger types for the capture ring even in a Release ELF.
+    set_source_files_properties(App/pdoa/pdoa_shadow.c PROPERTIES COMPILE_OPTIONS "-g3")
+    set_source_files_properties(App/third_party/uwb_action_research/action_research.c
+        PROPERTIES COMPILE_DEFINITIONS "RESEARCH_TIMING=1")
+    # Preserve the frozen Core and capture its existing coherent_change output.
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "-Wl,--wrap=uwb_v1_step")
+endif()
+
 # The E2 Core needs strict IEEE double math and only its V3 profile
 # (App/third_party/uwb_core/INTEGRATION.md).
 set_source_files_properties(

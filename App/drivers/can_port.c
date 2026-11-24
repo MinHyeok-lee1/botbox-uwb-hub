@@ -12,6 +12,10 @@
 #include "queue.h"
 #include "task.h"
 
+#if UWB_HUB_PDOA_SHADOW
+#include "pdoa_shadow.h"
+#endif
+
 #define CAN_PORT_RX_QUEUE_LENGTH 16U
 #define CAN_PORT_TX_QUEUE_LENGTH 16U
 #define CAN_PORT_TX_TASK_STACK_WORDS 384U
@@ -83,6 +87,9 @@ typedef struct
   uint32_t latest_buffer;
   TickType_t latest_buffer_tick; /* When the frame in it was written to the slot. */
   bool latest_abort_requested;
+#if UWB_HUB_PDOA_SHADOW
+  bool latest_buffer_is_pdoa;
+#endif
   volatile uint32_t latest_replaced;
   volatile uint32_t latest_expired;
   volatile uint32_t latest_aborted;
@@ -328,6 +335,9 @@ static void pump_latest(can_port_t *port)
     port->tx_pending_buffers |= port->hfdcan->LatestTxFifoQRequest;
     port->latest_buffer = port->hfdcan->LatestTxFifoQRequest;
     port->latest_buffer_tick = written;
+#if UWB_HUB_PDOA_SHADOW
+    port->latest_buffer_is_pdoa = port == &ports[CAN_PORT_2] && frame.id == 0x244U && !frame.extended;
+#endif
     port->latest_abort_requested = false;
     /* A newer frame written meanwhile stays for the next pass. */
     if (port->latest_generation == generation)
@@ -652,6 +662,12 @@ void HAL_FDCAN_TxBufferCompleteCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t Bu
   /* The HAL reports every buffer that has ever completed, not only the new ones. */
   uint32_t completed = BufferIndexes & port->tx_pending_buffers;
 
+#if UWB_HUB_PDOA_SHADOW
+  if (port->latest_buffer_is_pdoa && (completed & port->latest_buffer) != 0U)
+  {
+    pdoa_shadow_record_tx(xTaskGetTickCountFromISR() - port->latest_buffer_tick);
+  }
+#endif
   port->tx_pending_buffers &= ~completed;
   port->tx_frames += (uint32_t)__builtin_popcount(completed);
   vTaskNotifyGiveFromISR(tx_task_handle, &task_woken);

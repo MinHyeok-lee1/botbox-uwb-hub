@@ -10,6 +10,10 @@
 #include "stm32g4xx.h"
 #include "task.h"
 
+#if UWB_HUB_PDOA_SHADOW
+#include "pdoa_shadow.h"
+#endif
+
 namespace {
 
 constexpr can_port_id_t OUTPUT_PORT = CAN_PORT_2;
@@ -125,6 +129,9 @@ bool pdoa_output_on_frame(const can_frame_t &frame) {
 
 void pdoa_output_poll(uint32_t now_ms) {
   if (!pdoa_output_enabled()) {
+#if UWB_HUB_PDOA_SHADOW
+    pdoa_shadow_reset();
+#endif
     return;
   }
   // Tag lost and CAL timeout happen without new input.
@@ -146,6 +153,9 @@ void pdoa_output_poll(uint32_t now_ms) {
     stats.refused++;
     return;
   }
+#if UWB_HUB_PDOA_SHADOW
+  pdoa_shadow_record_publish(xTaskGetTickCount() - publisher.next_tick_ms());
+#endif
   publisher.mark_sent(now_ms);
   stats.sent++;
 }

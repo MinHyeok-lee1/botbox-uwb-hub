@@ -4,6 +4,10 @@
 
 #include "uwb_core.h"
 
+#if UWB_HUB_PDOA_SHADOW
+#include "pdoa_shadow_core.h"
+#endif
+
 namespace pdoa {
 
 namespace {
@@ -91,6 +95,9 @@ uint64_t Pipeline::extend(uint32_t ms) {
 
 void Pipeline::reset_estimator() {
   uwb_core_reset(as_core(core_));
+#if UWB_HUB_PDOA_SHADOW
+  pdoa_shadow_reset();
+#endif
   has_obs_ = false;
   obs_rf_time_known_ = false;
   last_center_valid_ = false;
@@ -241,11 +248,23 @@ Pipeline::ObservationOutcome Pipeline::on_observation(const Observation &obs, ui
   input.pdoa_valid = obs.phase_valid && obs.pdoa_raw != IF0_PDOA_INVALID;
   input.center_valid = center;
 
-  if (uwb_core_observe(as_core(core_), &input) != UWB_ACCEPTED) {
+#if UWB_HUB_PDOA_SHADOW
+  const uint32_t core_start = pdoa_shadow_cycles();
+#endif
+  const UwbStatus status = uwb_core_observe(as_core(core_), &input);
+#if UWB_HUB_PDOA_SHADOW
+  const uint32_t core_cycles = pdoa_shadow_cycles() - core_start;
+  pdoa_shadow_record_core(core_cycles);
+#endif
+  if (status != UWB_ACCEPTED) {
     /* Refused input does not refresh anything. */
     stats_.obs_core_refused++;
     return outcome;
   }
+
+#if UWB_HUB_PDOA_SHADOW
+  pdoa_shadow_observe(as_core(core_), &input, cal_.generation, rx_ms, core_cycles);
+#endif
 
   UwbRangeObservation range = {};
   range.tick_ms = core_tick;

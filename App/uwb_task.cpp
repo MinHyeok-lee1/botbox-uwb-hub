@@ -27,6 +27,10 @@
 #include "uwb_manager.hpp"
 #include "uwb_output.hpp"
 
+#if UWB_HUB_PDOA_SHADOW
+#include "pdoa_shadow.h"
+#endif
+
 namespace {
 
 constexpr can_port_id_t UWB_SENSOR_PORT = CAN_PORT_1;
@@ -204,6 +208,10 @@ void print_health(UwbManager &manager) {
       static_cast<unsigned long>(stats.rx_queue_dropped),
       static_cast<unsigned long>(stats.rx_fifo_lost),
       static_cast<unsigned long>(uxTaskGetStackHighWaterMark(nullptr)));
+#if UWB_HUB_PDOA_SHADOW
+  pdoa_shadow_record_health(stats.rx_queue_high_water, stats.rx_queue_dropped,
+                            stats.rx_fifo_lost, uxTaskGetStackHighWaterMark(nullptr));
+#endif
   console_printf(
       "uwb output | sent=%lu skipped=%lu refused=%lu | can2 tx=%lu txfail=%lu tec=%u busoff=%lu\r\n",
       static_cast<unsigned long>(output.published),
@@ -258,6 +266,10 @@ void uwb_task(void *argument) {
 
   for (;;) {
     vTaskDelayUntil(&wake_time, pdMS_TO_TICKS(UWB_POLL_PERIOD_MS));
+
+#if UWB_HUB_PDOA_SHADOW
+    const uint32_t task_start = pdoa_shadow_cycles();
+#endif
     drain_sensor_frames(manager);
     // Before the 190 ms branch below: 0x244 has its own 40 ms tick.
 #if BOARD_CAN2_ENABLE
@@ -266,6 +278,9 @@ void uwb_task(void *argument) {
 
     polls++;
     if (polls < UWB_POLLS_PER_UPDATE) {
+#if UWB_HUB_PDOA_SHADOW
+      pdoa_shadow_record_task(pdoa_shadow_cycles() - task_start);
+#endif
       continue;
     }
     polls = 0U;
@@ -280,6 +295,9 @@ void uwb_task(void *argument) {
     if ((sequence % UWB_UPDATES_PER_HEALTH_REPORT) == 0U) {
       print_health(manager);
     }
+#if UWB_HUB_PDOA_SHADOW
+    pdoa_shadow_record_task(pdoa_shadow_cycles() - task_start);
+#endif
   }
 }
 
